@@ -184,13 +184,17 @@ MonoBehaviour:
   maxProximityDistance: 20
   cleanVoiceCutoffHz: 3800
   radioVoiceCutoffHz: 2200
-  occludedCutoffFrequency: 900
+  defaultOccludedCutoffHz: 850
   testHearYourself: 0
   activeMicrophoneName: "\u041D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E"
   rawMicRms: 0
   currentNormalizedLoudness: 0
   isTransmittingVoice: 0
   isRadioActive: 0
+  obstaclesBetweenPlayers: 0
+  dominantObstacleMaterial: "\u041F\u0440\u044F\u043C\u0430 \u0432\u0438\u0434\u0438\u043C\u0456\u0441\u0442\u044C (Air)"
+  appliedLowPassCutoffHz: 3800
+  appliedVolumeTransmission: 1
   SyncedVoiceLoudness:
     UpdateTraits:
       MinSecondsBetweenUpdates: 0
