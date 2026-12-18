@@ -16,6 +16,7 @@ GameObject:
   - component: {fileID: 5802180440881879514}
   - component: {fileID: 3954269090162841834}
   - component: {fileID: 2558387436682376776}
+  - component: {fileID: 2837045816408010855}
   m_Layer: 0
   m_Name: PlayerPlaceholder
   m_TagString: Untagged
@@ -75,7 +76,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 2782391187
+  GlobalObjectIdHash: 3412458306
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -215,6 +216,9 @@ MonoBehaviour:
       MinSecondsBetweenUpdates: 0
       MaxSecondsBetweenUpdates: 0
     m_InternalValue: 0
+  lastSenderChannel: 0
+  lastReceiverChannel: 0
+  lastRadioChannelMatched: 0
 --- !u!82 &3954269090162841834
 AudioSource:
   m_ObjectHideFlags: 0
@@ -337,6 +341,25 @@ AudioLowPassFilter:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
+--- !u!114 &2837045816408010855
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1162300725555127324}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fcbf96bbc555a6949968f6559b608f43, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheCopy.Networking.RadioController
+  ShowTopMostFoldoutHeaderGroup: 1
+  startingChannel: 1
+  controlsEnabled: 1
+  isRadioRaised: 0
+  currentChannel: 1
+  currentFrequency: 446.00625 MHz
+  isPushToTalkHeld: 0
 --- !u!1 &3401746315979941689
 GameObject:
   m_ObjectHideFlags: 0

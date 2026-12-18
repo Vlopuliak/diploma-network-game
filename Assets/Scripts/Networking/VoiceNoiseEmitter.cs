@@ -99,6 +99,61 @@ namespace TheCopy.Networking
         private int _bufferedChunksCount;
         private float _lastPacketReceivedTime;
         private bool _remoteRadioMode;
+        private RadioController _radio;
+        private byte _bufferedChannel;
+#if UNITY_EDITOR
+        private int _lastRoute = -1;
+#endif
+
+        // Прив'язка до власного персонажа також працює при ручному спавні гравців.
+        private static readonly Dictionary<NetworkManager, RadioController> LocalRadios =
+            new Dictionary<NetworkManager, RadioController>();
+
+        [Header("7. Радіоканали приймача")]
+        [SerializeField] private int lastSenderChannel;
+        [SerializeField] private int lastReceiverChannel;
+        [SerializeField] private bool lastRadioChannelMatched;
+
+        private int ReadLocalChannel()
+        {
+            if (NetworkManager != null &&
+                LocalRadios.TryGetValue(NetworkManager, out RadioController local) &&
+                local != null && local.IsSpawned && local.IsOwner && local.isActiveAndEnabled)
+                return local.CurrentChannel;
+            return 0;
+        }
+
+        private void ResetVoiceStream()
+        {
+            _voiceAudioSource.Stop();
+            _bufferedChunksCount = 0;
+            _writePos = 0;
+            _bufferedChannel = 0;
+            _remoteRadioMode = false;
+            isReceivingRadio = false;
+            _radioAudioProcessor?.Reset();
+            // Перед записом першого нового блока очищається весь кліп.
+        }
+
+        private bool AcceptRadioChannel(byte channel)
+        {
+            int local = ReadLocalChannel();
+            bool matched = channel >= 1 && channel <= RadioController.ChannelCount && local == channel;
+            lastSenderChannel = channel;
+            lastReceiverChannel = local;
+            lastRadioChannelMatched = matched;
+#if UNITY_EDITOR
+            // Один запис при зміні пари каналів. Пакети голосу не виводяться.
+            int route = (local << 8) | channel;
+            if (_lastRoute != route)
+            {
+                _lastRoute = route;
+                string state = matched ? "MATCH" : "BLOCKED";
+                Debug.Log($"[Radio RX] {state} | sender CH {channel:00} | listener CH {local:00}", this);
+            }
+#endif
+            return matched;
+        }
 
         private void Awake()
         {
@@ -133,11 +188,24 @@ namespace TheCopy.Networking
             _playbackClip = AudioClip.Create("VoIP_Buffer", TotalBufferSamples, 1, SampleRate, false);
             _voiceAudioSource.clip = _playbackClip;
 
-            if (IsOwner) InitializeMicrophone();
+            _radio = GetComponent<RadioController>();
+            _bufferedChannel = 0;
+#if UNITY_EDITOR
+            _lastRoute = -1;
+#endif
+            if (IsOwner)
+            {
+                if (_radio != null) LocalRadios[NetworkManager] = _radio;
+                else Debug.LogWarning("[Radio] Додай RadioController на той самий об'єкт, що й VoiceNoiseEmitter. Рація недоступна.", this);
+                InitializeMicrophone();
+            }
         }
 
         public override void OnNetworkDespawn()
         {
+            if (NetworkManager != null && LocalRadios.TryGetValue(NetworkManager, out var local) &&
+                local == _radio)
+                LocalRadios.Remove(NetworkManager);
             if (_micClip != null)
             {
                 if (!string.IsNullOrEmpty(_micDeviceName) && Microphone.IsRecording(_micDeviceName))
@@ -205,7 +273,9 @@ namespace TheCopy.Networking
 
         private void ProcessLocalMicrophone()
         {
-            isRadioActive = IsRadioHeld();
+            bool radioRequested = IsRadioHeld();
+            int channel = radioRequested ? ReadLocalChannel() : 0;
+            isRadioActive = radioRequested && channel > 0;
             if (IsWhistlePressed())
             {
                 currentNormalizedLoudness = 1f;
@@ -259,9 +329,12 @@ namespace TheCopy.Networking
                     (rawMicRms - micActivationThreshold) /
                     Mathf.Max(0.001f, maxLoudnessRms - micActivationThreshold));
 
+                // 0 означає просторовий голос. Якщо рацію не підключено,
+                // не перемикаємо натиснуту T на пряме мовлення.
+                if (radioRequested && !isRadioActive) continue;
                 EncodePcm16(_captureBuffer, _pcmPacket);
                 SendVoicePacketServerRpc(_pcmPacket,
-                    Mathf.Max(0.05f, currentNormalizedLoudness), isRadioActive);
+                    Mathf.Max(0.05f, currentNormalizedLoudness), (byte)channel);
             }
         }
 
@@ -287,13 +360,12 @@ namespace TheCopy.Networking
 
         private void UpdatePlaybackAndMaterialAcoustics()
         {
+            // Якщо слухач змінив канал, зупиняємо навіть попередньо буферизовану фразу.
+            if (_remoteRadioMode && _bufferedChannel != ReadLocalChannel())
+                ResetVoiceStream();
             if ((_voiceAudioSource.isPlaying || _bufferedChunksCount > 0) &&
                 Time.time - _lastPacketReceivedTime > 0.35f)
-            {
-                _voiceAudioSource.Stop();
-                _bufferedChunksCount = 0;
-                _radioAudioProcessor?.Reset();
-            }
+                ResetVoiceStream();
 
             isReceivingRadio = _voiceAudioSource.isPlaying && _remoteRadioMode && !IsOwner;
             if (!_voiceAudioSource.isPlaying) return;
@@ -448,9 +520,10 @@ namespace TheCopy.Networking
 
         [ServerRpc]
         private void SendVoicePacketServerRpc(byte[] pcm16Data, float normalizedLoudness,
-            bool radioMode, ServerRpcParams rpcParams = default)
+            byte channel, ServerRpcParams rpcParams = default)
         {
             if (pcm16Data == null || pcm16Data.Length != ChunkSamples * 2) return;
+            if (channel > RadioController.ChannelCount) return;
             normalizedLoudness = Mathf.Clamp01(normalizedLoudness);
             SyncedVoiceLoudness.Value = normalizedLoudness;
             if (normalizedLoudness > 0.01f)
@@ -464,7 +537,7 @@ namespace TheCopy.Networking
                 CopyPlayerNoise.TryPublish(NetworkManager, rpcParams.Receive.SenderClientId,
                     NoiseSource.PlayerVoice, normalizedLoudness);
             }
-            ReceiveVoicePacketClientRpc(pcm16Data, radioMode);
+            ReceiveVoicePacketClientRpc(pcm16Data, channel);
         }
 
         [ServerRpc(RequireOwnership = false)]
@@ -481,16 +554,24 @@ namespace TheCopy.Networking
         }
 
         [ClientRpc]
-        private void ReceiveVoicePacketClientRpc(byte[] pcm16Data, bool radioMode)
+        private void ReceiveVoicePacketClientRpc(byte[] pcm16Data, byte channel)
         {
             if (IsOwner && !testHearYourself) return;
             if (pcm16Data == null || pcm16Data.Length != ChunkSamples * 2) return;
             if (_playbackClip == null || _decompressBuffer == null) return;
 
-            bool modeChanged = _remoteRadioMode != radioMode;
-            if (modeChanged || (!_voiceAudioSource.isPlaying && _bufferedChunksCount == 0))
-                _radioAudioProcessor?.Reset();
+            // Канал належить саме цьому пакету. Не залежимо від порядку
+            // доставки NetworkVariable та голосового RPC.
+            bool radioMode = channel != 0;
+            if (radioMode && !AcceptRadioChannel(channel))
+            {
+                if (_bufferedChunksCount > 0 || _voiceAudioSource.isPlaying) ResetVoiceStream();
+                return;
+            }
 
+            bool modeChanged = _bufferedChannel != channel;
+            if (modeChanged) ResetVoiceStream();
+            _bufferedChannel = channel;
             _remoteRadioMode = radioMode;
             _lastPacketReceivedTime = Time.time;
             DecompressPcm16ToFloat(pcm16Data, _decompressBuffer);
